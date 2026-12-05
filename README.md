@@ -1,11 +1,11 @@
 # Run Qwen locally with llama.cpp or SGLang
 
 A handful of scripts to download **Qwen3.6-27B** and **Qwen3.8-27B** (plus a
-few community finetunes up to 40B, Gemma 4, Recursive's Flint, and Thinking
-Machines' Inkling 2 Mini) and serve
+few community finetunes up to 40B, Gemma 4, Recursive's Flint, Thinking
+Machines' Inkling 2 Mini, and Qwen4-35B-A3B with its 1M-token window) and serve
 them on your own GPU, behind an OpenAI-compatible API, tuned for **precise
 coding**. GGUF goes through llama.cpp — a host build, or the official
-container; the NVFP4 safetensors checkpoint goes through SGLang in Docker.
+container; the NVFP4 safetensors checkpoints go through SGLang in Docker.
 
 The point is that one command gets you a working server. Every model in the
 table launches with settings that already match its own recommendations —
@@ -41,8 +41,9 @@ nothing compiled on the host.
 ```
 
 ```bash
-docker pull lmsysorg/sglang:qwen38-27b
+docker pull lmsysorg/sglang:qwen4   # one image for both SGLang scripts
 ./run-sglang.sh            # Qwen3.8-27B NVFP4 under SGLang, http://0.0.0.0:30000/v1
+./run-sglang-qwen4.sh      # or Qwen4-35B-A3B NVFP4, 500k context (--ctx 1M), same port
 ```
 
 ```bash
@@ -103,6 +104,7 @@ overhead.
 | `38-bf16` | 55 GB + 0.9 | 51 GiB + 1 | 76 GB | Same repo, BF16 split GGUF + the same projector — full-precision reference. |
 | `38-huihui` | 29 GB + 0.9 | 27 GiB + 1 | 51 GB‡ | **Qwen3.8-27B abliterated**, [huihui-ai GGUF](https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF) `Q8_0` + `mmproj-model-bf16` — official GGUF of [the safetensors original](https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated); vision and MTP untouched by the ablation. Its own repo directory, so its projector is a second 0.9 GB download. A `Q8_0_L` (38.8 GB, ablated tensors kept at BF16) sits in the same repo. |
 | `38-nvfp4` | 17 GB | 16 GiB§ | — | [RadixArk NVFP4](https://huggingface.co/RadixArk/Qwen3.8-27B-NVFP4), **safetensors — SGLang only**. `run.sh` refuses it; serve with [`./run-sglang.sh`](#run-sglangsh-sglang-in-docker). W4A4 + FP8 projections, ~16.5 GB of weights, and the checkpoint declares FP8 KV. |
+| `qwen4-nvfp4` | 46.9 GB | 44 GiB§ | — | **Qwen4-35B-A3B** MoE, [RadixArk NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4), **safetensors — SGLang only**. Hybrid GDN + sparse attention, vision, MTP head, **1,048,576-token** native context. Serve with [`./run-sglang-qwen4.sh`](#run-sglang-qwen4sh-qwen4-35b-a3b-up-to-1m-context). |
 | `g4-heretic` | 17 GB + 1.2 | 16 GiB + 1 | ~25 GB (est.) | **Gemma 4 26B-A4B** MoE, [llmfan46 heretic GGUF](https://huggingface.co/llmfan46/gemma-4-26B-A4B-it-uncensored-heretic-GGUF) `Q4_K_M` + `mmproj-BF16` — uncensored, vision. ~4B active params, so decode is fast. MTP via Google's separate drafter (see below). |
 | `g4-huihui` | 17 GB + 1.2 | 16 GiB + 1 | ~25 GB (est.) | **Gemma 4 26B-A4B** MoE, [groxaxo UD GGUF](https://huggingface.co/groxaxo/Huihui-gemma-4-26B-A4B-it-abliterated-GGUF) `UD-Q4_K_M` + `mmproj-F16` of [huihui-ai's abliteration](https://huggingface.co/huihui-ai/Huihui-gemma-4-26B-A4B-it-abliterated) — vision. MTP via Google's separate drafter (see below). |
 | `flint-q4` | 25 GB | 24 GiB | 43 GB¶ | **Recursive Flint** (40B-A2.5B MoE), [unsloth GGUF](https://huggingface.co/unsloth/flint-GGUF) `UD-Q4_K_XL` — text only, ~2.5B active params so decode is fast. Defaults are for a team: 8 slots on a shared 655k-token KV pool. Needs llama.cpp ≥ b11803; serve with [`./deploy.sh`](#deploysh-a-shared-server-in-docker). |
@@ -134,9 +136,9 @@ The `+ 0.9` / `+ 1` on the Qwen3.8 rows is the vision projector. `38-q8` and
 `38-bf16` live in one directory, so theirs is downloaded once and counted once;
 `38-huihui` is a different repo and carries its own copy.
 
-§ `38-nvfp4` is pulled by the SGLang container into the same HF cache on first
-launch, so `./fetch-models.sh 38-nvfp4` is optional — a pre-pull, not a
-prerequisite.
+§ `38-nvfp4` and `qwen4-nvfp4` are pulled by the SGLang container into the
+same HF cache on first launch, so `./fetch-models.sh <key>` is optional — a
+pre-pull, not a prerequisite.
 
 The Gemma 4 entries use Google's sampler (temp 1.0, top-p 0.95, top-k 64) in
 both thinking modes instead of the Qwen pair — the table's `sampling` field.
@@ -492,7 +494,7 @@ head, the `qwen3_coder` tool-call parser and an Anthropic-compatible
 Nothing is installed on the host — the image ships its own SGLang build:
 
 ```bash
-docker pull lmsysorg/sglang:qwen38-27b
+docker pull lmsysorg/sglang:qwen4
 ./run-sglang.sh                    # the verified defaults
 ./run-sglang.sh --print            # show the docker argv, launch nothing
 ./run-sglang.sh --effort low       # shallower thinking, server-wide
@@ -647,6 +649,171 @@ export ANTHROPIC_AUTH_TOKEN=placeholder
 requests — set one if the port is reachable beyond localhost. Full OpenCode /
 Pi / Claude Code / Hermes wiring is in the
 [lmsys cookbook page](https://lmsysorg.mintlify.app/cookbook/autoregressive/Qwen/Qwen3.8-27B#3-agent-harnesses).
+
+### One image for both scripts
+
+Both scripts run `lmsysorg/sglang:qwen4` (`$SGLANG_IMAGE`). The Qwen3.8 cookbook
+cell was verified on `lmsysorg/sglang:qwen38-27b`. That image shares only
+12 GB of layers with `qwen4`, so keeping both costs ~47 GB of disk. The newer
+image (SGLang 0.5.24.dev1) runs Qwen3.8 the same way.
+
+Measured with `./run-sglang.sh --concurrency 8` on each image:
+
+| | `qwen38-27b` | `qwen4` |
+|---|---|---|
+| smoke (chat, tool call, 8 streams, image) | pass | pass |
+| KV pool | 1,355,934 tokens | 1,353,739 tokens |
+| 1 stream, effort `xhigh` | 88 tok/s | 93 tok/s |
+| 1 stream, effort `low` | 125–128 tok/s | 118–128 tok/s |
+| 8 streams, aggregate | 539–543 tok/s | 574–613 tok/s |
+| boot (no kernel cache) | 4.2 min | 7.0 min |
+
+To go back to the verified image:
+`SGLANG_IMAGE=lmsysorg/sglang:qwen38-27b ./run-sglang.sh`.
+
+## run-sglang-qwen4.sh: Qwen4-35B-A3B, up to 1M context
+
+The Qwen4 sibling of `run-sglang.sh`, built the same way: lmsys' prebuilt
+image, weights read from `$HF_CACHE` by repo id, one named container the script
+owns and replaces. It has its own script because almost none of the Qwen3.8
+knobs carry over: Qwen4 has a different speculative algorithm, different
+effort names, no ReplaySSM, and no cookbook mamba ratio.
+
+```bash
+docker pull lmsysorg/sglang:qwen4
+./run-sglang-qwen4.sh                   # the verified cell at 500k context, 8 streams
+./run-sglang-qwen4.sh --ctx 1M          # the native 1,048,576-token window
+./run-sglang-qwen4.sh --print           # show the docker argv, launch nothing
+./run-sglang-qwen4.sh --effort off      # no thinking, server-wide
+./run-sglang-qwen4.sh --concurrency 16  # more parallel requests
+```
+
+`--ctx` takes a token count, `Nk` (×1000, so `500k` is 500,000), or `1M` /
+`native`. `1M` is an alias for the checkpoint's native window, 1,048,576, not
+1,000,000. Anything past the native window is refused, since the checkpoint
+has no rope scaling.
+
+Flags: `--effort xhigh|high|low|off`, `--no-preserve-thinking`,
+`--ctx N|Nk|1M|native`, `--concurrency N|auto`, `--mamba-ratio R`, `--ssm-dtype`, `--kv-dtype`,
+`--mem-fraction F`, `--prefill-chunk N`, `--spec nextn|none`, `--ple-offload`,
+`--mm-transport`, `--served-name`, `--api-key`, `--port`, `--name`, `--print`,
+`--save-defaults`, `--reset-defaults`. See `./run-sglang-qwen4.sh --help`.
+
+Both SGLang scripts publish port 30000 by default, and the GPU holds only one
+of them at a time. Stop one before you start the other.
+
+The defaults reproduce the
+[cookbook's](https://lmsysorg.mintlify.app/cookbook/autoregressive/Qwen/Qwen4-35B-A3B)
+**verified** RTX PRO 6000 / NVFP4 / MTP cell flag for flag, in the same order,
+with the deviations marked:
+
+| default | value | why |
+|---|---|---|
+| checkpoint | `RadixArk/Qwen4-35B-A3B-NVFP4` | NVFP4 routed experts; attention, shared experts, vision and MTP are BF16; the n-gram PLE table is FP8 |
+| PLE table | on the GPU (`--no-ple-offload-embedding`) | `--ple-offload` moves it to host RAM. That saves ~19 GiB of VRAM and costs ~2% throughput, per the cookbook |
+| QSA indexer cache | `fp8_e4m3` | |
+| GDN backends | `flashinfer` prefill + decode | |
+| GDN state dtype | `bfloat16` | the cookbook's pin. The checkpoint declares float32 (`--ssm-dtype float32`) |
+| mem fraction | `0.85` | |
+| prefill chunk | `8192` | |
+| spec decoding | `NEXTN` 3 / 1 / 4 | the in-checkpoint MTP head |
+| parsers | `auto` + `auto` | both resolve to `qwen4` |
+| context | `500000` | **Deviation:** the panel leaves it unset, which means the native 1,048,576. `--ctx 1M` restores that |
+| concurrency | `8` | **Deviation:** the panel leaves it unset, and SGLang then pins 48 with speculative decoding on. `--concurrency auto` restores that |
+| mm transport | `cpu` | **Deviation:** Qwen4 is vision-language, so this is the same [WSL2 fix](#wsl2-cuda-ipc) as Qwen3.8 |
+| allocator | `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` | **Deviation:** without it 1M context does not work under WSL2. See below |
+| kernel cache | `$SGLANG_KERNEL_CACHE` bound to `/root/.cache/sglang` | not a server flag. It keeps JIT kernels and FlashInfer autotune results across `--rm` launches |
+
+The panel lists NVFP4 as a source-build recipe only and greys out its Docker
+toggle. The script runs NVFP4 from `lmsysorg/sglang:qwen4` anyway. lmsys pushed
+that image 16 minutes after the single commit of the Qwen4 support PR
+([sgl-project/sglang#55182](https://github.com/sgl-project/sglang/pull/55182)).
+
+### 1M context under WSL2
+
+The KV cache is FP4 by default, so the pool is not the limit:
+
+| setting | KV pool |
+|---|---|
+| `--ctx 1M`, 48 streams | 2.87M tokens |
+| the 500k / 8-stream defaults | 3.67M tokens |
+
+Prefill workspace is the limit.
+
+The QSA indexer scores each prefill chunk into an fp32 `[chunk, prefix/4]`
+buffer, so the buffer is larger on every chunk. PyTorch's caching allocator
+keeps each outgrown block. On native Linux, a near-OOM makes it release that
+cache and retry. Under WSL2 the driver first spills VRAM into system RAM, so
+the allocator never sees an OOM. VRAM sits at ~96.5 of 97.9 GB and prefill
+falls from ~20k to ~40 tokens/s.
+
+Measured without the fix:
+
+| setting | prefill collapses at |
+|---|---|
+| `--mem-fraction 0.85` | ~300k tokens |
+| `--prefill-chunk 2048` | ~200k tokens |
+| `--mem-fraction 0.70` | ~450k tokens |
+
+`expandable_segments:True` fixes it, because outgrown blocks can be reused.
+With the fix, a 1,040,120-token prompt prefills in 63 s at 91 GB peak, and a
+needle placed two thirds of the way in comes back correct. The script passes
+the variable by default.
+
+First boot takes ~14 minutes, ~8 of them FlashInfer autotune. Later boots take
+~5.5 minutes, because the results persist in `$SGLANG_KERNEL_CACHE`
+(`~/.cache/sglang-docker`). The preflight says when that cache is empty.
+
+### Throughput
+
+Measured on the RTX PRO 6000 (NEXTN 3/1/4) with `--ctx 1M --concurrency auto`,
+which lets up to 48 requests run at once. The prompt was a 44-token coding
+request with 2048 output tokens (1024 when concurrent).
+
+At the 500k / 8-stream defaults, 8 streams ran at ~125–140 tok/s each, ~930
+tok/s aggregate. A 485k-token prompt took 25 s to the first token, then
+decoded at ~208 tok/s.
+
+| load | per-stream decode | aggregate |
+|---|---|---|
+| 1 stream, effort `high` | ~200 tok/s | — |
+| 1 stream, effort `off` | ~255 tok/s | — |
+| 4 streams | ~162 tok/s | 576 tok/s |
+| 8 streams | ~135 tok/s | 1,013 tok/s |
+| 16 streams | ~96 tok/s | 1,355 tok/s |
+| 32 streams | ~76 tok/s | 2,278 tok/s |
+| 48 streams (SGLang's cap with spec on) | ~55 tok/s | 2,462 tok/s |
+
+Long prompts, one stream, effort `off`:
+
+| prompt | time to first token (cold) | decode |
+|---|---|---|
+| 126k tokens | 5.5 s (~23k tok/s prefill) | ~220–250 tok/s |
+| 500k tokens | 25 s (~20k tok/s) | ~220 tok/s |
+| 1.04M tokens | 60 s (~17k tok/s) | ~110–175 tok/s |
+
+The 126k prompt hit the prefix cache on a repeat (0.13 s to first token). The
+500k and 1M repeats did not: they took the full cold time again.
+
+### Thinking depth
+
+Thinking is on by default at `reasoning_effort` `high`. The template accepts
+`xhigh`, `high`, `low` and `off`, and raises on anything else. `--effort` sets
+the server-wide default through `--default-chat-template-kwargs`, as on
+Qwen3.8. A request that sends its own `reasoning_effort` still wins. The API
+also takes aliases per request (`max`, `medium`, `minimal`, `none`), but the
+template kwarg does not, so the script rejects them and names the canonical
+value.
+
+Sampling comes from the checkpoint's `generation_config.json`: temperature 1.0,
+top-p 0.95, top-k 20. For non-thinking requests, Qwen recommends temperature
+0.7, top-p 0.80 and presence penalty 1.5. Send those per request.
+
+### Pointing a harness at it
+
+This works as described for [`run-sglang.sh`](#pointing-a-harness-at-it). The
+`model` string is `RadixArk/Qwen4-35B-A3B-NVFP4` unless you set
+`--served-name`.
 
 ## deploy.sh (a shared server in Docker)
 
@@ -961,6 +1128,7 @@ cmake -B build -DGGML_CUDA=ON \
 - [deploy.sh](deploy.sh) — fetch + serve in a container in one command, for a shared box; `stop`, `status`, `logs`, `smoke`
 - [smoke.py](smoke.py) — endpoint check: a chat, a tool call, N parallel streams with tokens/s (`./deploy.sh smoke`)
 - [run-sglang.sh](run-sglang.sh) — SGLang launcher (Docker / NVFP4 safetensors)
+- [run-sglang-qwen4.sh](run-sglang-qwen4.sh) — the same, for Qwen4-35B-A3B at 1M context
 - [preflight.sh](preflight.sh) — binary-or-image/build/model/VRAM/port checks (auto-run by run.sh; `SKIP_PREFLIGHT=1` to skip)
 - `settings/` — per-model saved launch defaults (one line of run.sh flags per `<key>.conf`, of run-sglang.sh flags per `<key>.sglang.conf`; written by `--save-defaults`), and `api-key`, the key `deploy.sh` generates. Gitignored
 - [tests/run-tests.sh](tests/run-tests.sh) — what the scripts compose, checked without a GPU, Docker or weights
@@ -981,9 +1149,11 @@ edit the default:
 | `EXTRA_ARGS` | — | raw flags appended to the llama-server argv |
 | `SETTINGS_DIR` | `<repo>/settings` | directory `run.sh` reads/writes `settings/<key>.conf` from |
 | `SKIP_PREFLIGHT` | `0` | `1` skips the pre-launch checks |
-| `SGLANG_IMAGE` | `lmsysorg/sglang:qwen38-27b` | image `run-sglang.sh` runs |
+| `SGLANG_IMAGE` | `lmsysorg/sglang:qwen4` | image both SGLang scripts run |
 | `SGLANG_PORT` | `30000` | port *inside* the container (`--port` changes the published one) |
 | `SGLANG_CONTAINER` | `qwen38-sglang` | container name `run-sglang.sh` owns and replaces |
+| `SGLANG_QWEN4_CONTAINER` | `qwen4-sglang` | container name `run-sglang-qwen4.sh` owns and replaces |
+| `SGLANG_KERNEL_CACHE` | `~/.cache/sglang-docker` | host directory for the container's JIT kernels and FlashInfer autotune results (`run-sglang-qwen4.sh`) |
 | `HF_TOKEN` | — | passed into the SGLang container when set (gated repos) |
 | `DOCKER_ARGS` | — | raw flags appended to the `docker run` argv |
 | `LLAMA_IMAGE` | `ghcr.io/ggml-org/llama.cpp:server-cuda` | image `run.sh --docker` and `deploy.sh` run |

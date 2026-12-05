@@ -179,7 +179,7 @@ model_info "$MODEL_KEY" repo >/dev/null 2>&1 \
 ENGINE="$(model_info "$MODEL_KEY" engine)"
 case "$ENGINE" in
   llama) ;;
-  sglang) die "$MODEL_KEY is served by ./run-sglang.sh — deploy.sh does not deploy it." ;;
+  sglang) die "$MODEL_KEY is served by ./$(model_info "$MODEL_KEY" launcher) — deploy.sh does not deploy it." ;;
   none)   die "$MODEL_KEY is not deployable: no script in this repo serves it (./run.sh --list)." ;;
   *)      die "$MODEL_KEY uses the $ENGINE engine, which deploy.sh does not support yet." ;;
 esac

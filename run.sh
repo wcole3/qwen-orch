@@ -149,7 +149,7 @@ MODEL_PATH="$(model_path "$MODEL_KEY" || true)"   # preflight names it if missin
 if [[ "$(model_info "$MODEL_KEY" fmt)" != gguf ]]; then
   echo "$MODEL_KEY is a safetensors checkpoint — llama.cpp cannot load it." >&2
   case "$(model_info "$MODEL_KEY" engine)" in
-    sglang) echo "Serve it with SGLang instead:  ./run-sglang.sh" >&2 ;;
+    sglang) echo "Serve it with SGLang instead:  ./$(model_info "$MODEL_KEY" launcher)" >&2 ;;
     *)      echo "Serve it with vLLM instead:  vllm serve $(model_info "$MODEL_KEY" repo)" >&2 ;;
   esac
   exit 1

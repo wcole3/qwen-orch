@@ -18,7 +18,8 @@
 # (written by --save-defaults) > the built-in defaults below.
 #
 # Defaults, all overridable:
-#   image lmsysorg/sglang:qwen38-27b · NVFP4 W4A4 checkpoint · fp8_e4m3 KV ·
+#   image lmsysorg/sglang:qwen4 (shared with run-sglang-qwen4.sh; the cookbook
+#   cell was verified on qwen38-27b — see env.sh) · NVFP4 W4A4 checkpoint · fp8_e4m3 KV ·
 #   mem-fraction 0.85 · flashinfer attention · 2048-token prefill chunks ·
 #   qwen3 reasoning parser + qwen3_coder tool parser · EAGLE/MTP 3/1/4 with
 #   ReplaySSM spec · extra_buffer radix strategy · float32 GDN state ·
@@ -110,7 +111,8 @@ flags:
 env:
   HF_TOKEN                passed into the container when set (gated repos)
   HF_CACHE                host HuggingFace cache to bind (default $HF_CACHE)
-  SGLANG_IMAGE            image to run (default lmsysorg/sglang:qwen38-27b)
+  SGLANG_IMAGE            image to run (default lmsysorg/sglang:qwen4; the
+                          cookbook cell was verified on lmsysorg/sglang:qwen38-27b)
   SKIP_PREFLIGHT=1        skip the docker/GPU/port checks
   EXTRA_ARGS / DOCKER_ARGS  raw passthrough, appended last
 USAGE

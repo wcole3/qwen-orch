@@ -553,6 +553,89 @@ fails "run.sh refuses the sglang entry" ./run.sh 38-nvfp4
 contains "…naming its script from the engine field" "$ERR" "./run-sglang.sh"
 fails "run.sh refuses an entry with no engine" ./run.sh nvfp4-unsloth
 contains "…naming vLLM" "$ERR" "vllm serve unsloth/Qwen3.6-27B-NVFP4"
+fails "run.sh refuses the qwen4 entry" ./run.sh qwen4-nvfp4
+contains "…naming its own launcher" "$ERR" "./run-sglang-qwen4.sh"
+fails "deploy: qwen4 entry" ./deploy.sh qwen4-nvfp4
+contains "…names its launcher" "$ERR" "run-sglang-qwen4.sh"
+eq "launcher: sglang entries default to run-sglang.sh" "$(model_info 38-nvfp4 launcher)" run-sglang.sh
+eq "launcher: empty for llama entries" "$(model_info q8 launcher)" ""
+
+# ── run-sglang-qwen4.sh ──────────────────────────────────────────────────────
+# q4argv <flags...> — the --print argv, one element per line.
+q4argv() {
+  ARGV="$(./run-sglang-qwen4.sh --print "$@" 2>"$TMP/err" | python3 -I -c '
+import shlex, sys
+print("\n".join(shlex.split(sys.stdin.read())))')"
+  ERR="$(cat "$TMP/err")"
+}
+q4argv
+contains "q4: image" "$ARGV" "lmsysorg/sglang:qwen4"
+pair "q4: container name"       --name qwen4-sglang
+contains "q4: kernel cache is bound" "$ARGV" "$SGLANG_KERNEL_CACHE:/root/.cache/sglang"
+pair "q4: expandable segments"   --env PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+pair "q4: checkpoint"           --model-path RadixArk/Qwen4-35B-A3B-NVFP4
+pair "q4: 500k context default" --context-length 500000
+pair "q4: 8 streams default"    --max-running-requests 8
+pair "q4: QSA indexer fp8"      --qsa-indexer-dtype fp8_e4m3
+pair "q4: GDN prefill backend"  --linear-attn-prefill-backend flashinfer
+pair "q4: GDN decode backend"   --linear-attn-decode-backend flashinfer
+pair "q4: bf16 GDN state"       --mamba-ssm-dtype bfloat16
+has  "q4: PLE on the GPU"       --no-ple-offload-embedding
+pair "q4: mem fraction"         --mem-fraction-static 0.85
+pair "q4: prefill chunk"        --chunked-prefill-size 8192
+pair "q4: NEXTN"                --speculative-algorithm NEXTN
+pair "q4: 3 steps"              --speculative-num-steps 3
+pair "q4: topk 1"               --speculative-eagle-topk 1
+pair "q4: 4 draft tokens"       --speculative-num-draft-tokens 4
+pair "q4: reasoning parser"     --reasoning-parser auto
+pair "q4: tool parser"          --tool-call-parser auto
+pair "q4: cpu mm transport"     --mm-feature-transport cpu
+pair "q4: port inside"          --port 30000
+lacks "q4: no kv dtype unless asked"      --kv-cache-dtype
+lacks "q4: no mamba ratio unless asked"   --mamba-full-memory-ratio
+lacks "q4: no template kwargs by default" --default-chat-template-kwargs
+lacks "q4: no -it under --print"          -it
+
+q4argv --effort off --no-preserve-thinking --ctx 262144 --spec none --ple-offload \
+       --kv-dtype fp8_e4m3 --mamba-ratio 0.5 --concurrency 4 --port 31000
+pair "q4: effort + preserve kwargs" --default-chat-template-kwargs \
+     '{"reasoning_effort":"off","preserve_thinking":false}'
+pair "q4: --ctx"          --context-length 262144
+lacks "q4: --spec none"   --speculative-algorithm
+has  "q4: --ple-offload"  --ple-offload-embedding
+lacks "q4: …replaces the on-GPU flag" --no-ple-offload-embedding
+pair "q4: --kv-dtype"     --kv-cache-dtype fp8_e4m3
+pair "q4: --mamba-ratio"  --mamba-full-memory-ratio 0.5
+pair "q4: --concurrency"  --max-running-requests 4
+pair "q4: host port"      -p 31000:30000
+
+fails    "q4: rejects a non-template effort" ./run-sglang-qwen4.sh --print --effort medium
+contains "…and names the template value"     "$ERR" "high"
+fails    "q4: rejects ctx past native"       ./run-sglang-qwen4.sh --print --ctx 2097152
+fails    "q4: rejects 1100k (past native)"   ./run-sglang-qwen4.sh --print --ctx 1100k
+fails    "q4: M is only the 1M alias"        ./run-sglang-qwen4.sh --print --ctx 2M
+fails    "q4: rejects a non-number ctx"      ./run-sglang-qwen4.sh --print --ctx abc
+fails    "q4: rejects concurrency 0"         ./run-sglang-qwen4.sh --print --concurrency 0
+q4argv --ctx 1M
+pair "q4: 1M is the native window"  --context-length 1048576
+q4argv --ctx native
+pair "q4: native alias"             --context-length 1048576
+q4argv --ctx 256k
+pair "q4: k is x1000"               --context-length 256000
+q4argv --concurrency auto
+lacks "q4: concurrency auto leaves it to SGLang" --max-running-requests
+fails    "q4: rejects a bad --spec"          ./run-sglang-qwen4.sh --print --spec eagle
+fails    "q4: rejects an unknown flag"       ./run-sglang-qwen4.sh --print --quant fp8
+
+./run-sglang-qwen4.sh --print --save-defaults --effort low --ctx 1M --concurrency auto >/dev/null 2>&1
+eq "q4: save-defaults" "$(cat "$SETTINGS_DIR/qwen4-nvfp4.sglang.conf" 2>/dev/null)" "--effort low --ctx 1M --concurrency auto"
+q4argv
+pair "q4: saved defaults apply" --context-length 1048576
+lacks "q4: saved concurrency auto applies" --max-running-requests
+q4argv --ctx 65536
+pair "q4: CLI beats saved"      --context-length 65536
+./run-sglang-qwen4.sh --reset-defaults >/dev/null
+[[ ! -e "$SETTINGS_DIR/qwen4-nvfp4.sglang.conf" ]] && ok || bad "q4: reset-defaults left the file"
 
 # preflight, docker mode, redeploying over our own container: say it will be
 # replaced instead of warning that the launch will fail.
